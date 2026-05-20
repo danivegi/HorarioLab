@@ -1,0 +1,197 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// 👤 AUTENTICACIÓN
+// ─────────────────────────────────────────
+
+model Usuario {
+  id_usuario Int        @id @default(autoincrement())
+  email      String     @unique
+  password   String
+  rol        RolUsuario @default(EMPLEADO)
+  created_at DateTime   @default(now())
+  activo     Boolean    @default(true)
+  empleado   Empleado?
+}
+
+enum RolUsuario {
+  ADMIN
+  EMPLEADO
+}
+
+// ─────────────────────────────────────────
+// 🏢 EMPRESA
+// ─────────────────────────────────────────
+
+model Empresa {
+  id_empresa     Int           @id @default(autoincrement())
+  nombre         String
+  cif            String        @unique
+  direccion      String
+  email_contacto String
+  created_at     DateTime      @default(now())
+  empleados      Empleado[]
+  horarios       Horario[]
+  restricciones  Restriccion[]
+  config_turnos  ConfigTurno[]
+}
+
+// ─────────────────────────────────────────
+// 👷 EMPLEADO
+// ─────────────────────────────────────────
+
+model Empleado {
+  id_empleado      Int               @id @default(autoincrement())
+  nombre           String
+  apellidos        String
+  telefono         String?
+  rol              RolEmpleado
+  tipo_contrato    TipoContrato    @default(CONTRATO_50H)
+  horas_max_semana Int
+  horas_min_semana Int
+  activo           Boolean           @default(true)
+  id_empresa       Int
+  id_usuario       Int               @unique
+  empresa          Empresa           @relation(fields: [id_empresa], references: [id_empresa])
+  usuario          Usuario           @relation(fields: [id_usuario], references: [id_usuario])
+  disponibilidades Disponibilidad[]
+  asignaciones     AsignacionTurno[]
+}
+
+enum RolEmpleado {
+  REPARTIDOR
+  AUXILIAR_COCINA
+  GERENTE
+}
+
+enum TipoContrato {
+  CONTRATO_50H   // 2 días libres mínimos/semana
+  CONTRATO_35H   // 3 días libres mínimos/semana
+}
+
+// ─────────────────────────────────────────
+// 📅 DISPONIBILIDAD SEMANAL RECURRENTE
+// dia_semana: 0=Lunes … 6=Domingo
+// hora_inicio / hora_fin: "HH:MM"
+// ─────────────────────────────────────────
+
+model Disponibilidad {
+  id_disponibilidad Int        @id @default(autoincrement())
+  dia_semana        Int        // 0=Lunes … 6=Domingo
+  turno             TipoTurno
+  id_empleado       Int
+  empleado          Empleado   @relation(fields: [id_empleado], references: [id_empleado])
+
+  @@unique([dia_semana, turno, id_empleado])
+}
+
+// ─────────────────────────────────────────
+// ⚙️ CONFIGURACIÓN DE TURNO POR SEMANA
+// Raquel la rellena antes de generar el horario
+// ─────────────────────────────────────────
+
+model ConfigTurno {
+  id_config          Int         @id @default(autoincrement())
+  semana             Int
+  anio               Int
+  tipo_turno         TipoTurno
+  activo             Boolean     @default(true)  // para activar/desactivar turno de tarde o camión
+  min_repartidores   Int?
+  min_auxiliares     Int?
+  // Solo para CAMION: qué días hay camión esa semana (ej: "jueves", "jueves,martes")
+  dias_camion        String?
+  id_empresa         Int
+  empresa            Empresa     @relation(fields: [id_empresa], references: [id_empresa])
+
+  @@unique([semana, anio, tipo_turno, id_empresa])
+}
+
+enum TipoTurno {
+  MANANA
+  TARDE
+  NOCHE
+  CAMION
+  VACACIONES
+  BAJA
+}
+
+// ─────────────────────────────────────────
+// 🗓️ HORARIO SEMANAL
+// ─────────────────────────────────────────
+
+model Horario {
+  id_horario       Int           @id @default(autoincrement())
+  semana           Int
+  anio             Int
+  estado           EstadoHorario @default(BORRADOR)
+  fecha_generacion DateTime      @default(now())
+  id_empresa       Int
+  empresa          Empresa       @relation(fields: [id_empresa], references: [id_empresa])
+  turnos           Turno[]
+
+  @@unique([semana, anio, id_empresa])
+}
+
+enum EstadoHorario {
+  BORRADOR
+  PUBLICADO
+}
+
+// ─────────────────────────────────────────
+// ⏰ TURNO
+// hora_inicio / hora_fin: "HH:MM"
+// es_cierre: true cuando el turno termina a las 00:00/00:30
+// ─────────────────────────────────────────
+
+model Turno {
+  id_turno      Int             @id @default(autoincrement())
+  fecha         DateTime
+  hora_inicio   String          // "19:30"
+  hora_fin      String          // "00:00"
+  tipo          TipoTurno
+  es_cierre     Boolean         @default(false)
+  id_horario    Int
+  horario       Horario         @relation(fields: [id_horario], references: [id_horario])
+  asignaciones  AsignacionTurno[]
+}
+
+// ─────────────────────────────────────────
+// 🔗 ASIGNACIÓN EMPLEADO → TURNO
+// ─────────────────────────────────────────
+
+model AsignacionTurno {
+  id_asignacion Int      @id @default(autoincrement())
+  id_turno      Int
+  id_empleado   Int
+  turno         Turno    @relation(fields: [id_turno], references: [id_turno])
+  empleado      Empleado @relation(fields: [id_empleado], references: [id_empleado])
+
+  @@unique([id_turno, id_empleado])
+}
+
+// ─────────────────────────────────────────
+// 🚫 RESTRICCIONES
+// ─────────────────────────────────────────
+
+model Restriccion {
+  id_restriccion  Int             @id @default(autoincrement())
+  tipo            TipoRestriccion
+  activa          Boolean         @default(true)
+  valor_int       Int?            // nº días libres, mínimo empleados, máx cierres
+  rol_empleado    RolEmpleado?    // solo para MIN_EMPLEADOS_TURNO
+  id_empresa      Int
+  empresa         Empresa         @relation(fields: [id_empresa], references: [id_empresa])
+}
+
+enum TipoRestriccion {
+  DIAS_LIBRES_SEMANA    // valor_int = nº días libres mínimos (ej: 2)
+  MIN_EMPLEADOS_TURNO   // valor_int = mínimo, rol_empleado = a quién aplica
+  MAX_CIERRES_SEMANA    // valor_int = 1
+}

@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "TipoTurno" ADD VALUE 'VACACIONES';
